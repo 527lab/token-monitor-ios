@@ -13,6 +13,24 @@
 
 資料路徑：電腦的 Token Monitor → 你自己的 Cloudflare Hub → iPhone。
 
+### 比電腦版簡化的部分
+
+手機版只負責查看，沒有設定、資料匯出與帳號管理。
+
+| 項目 | 手機版 |
+|---|---|
+| 電腦 | 只看指定的一台，不合併多台 |
+| 即時流向 | 圖上只畫用量最高的 4 個，其餘點開看清單 |
+| 模型 | 超過 12 種時，後面的合併成一列 |
+| 會話 | 最近 60 個，看得到合計，看不到每則提問的明細，也不能搜尋 |
+| 額度 | 只有剩餘量與重置時間，沒有歷史 |
+| 趨勢 | 最近 90 天的堆疊圖，沒有 3D 天際線、熱力圖與 K 線 |
+| 排行 | 只能看榜與追蹤，加入或退出要在電腦上操作 |
+| 回顧 | 模型頁只標前 6 名的名稱，「作息」只算本月，30 天以前的 Token 細項由總計推算，沒有影片匯出 |
+| 玻璃效果 | 沒有即時折射，用亮邊和半透明代替，手機才會順 |
+| 外觀與語言 | 固定深色、繁體中文、新台幣 |
+| 沒有的分頁 | 訂閱、服務狀態、外掛 |
+
 ### 安裝
 
 需要 Windows、[Token Monitor](https://github.com/Javis603/token-monitor) 0.116.0 以上、Node.js 22 以上，以及免費的 Cloudflare 帳號。
@@ -90,6 +108,24 @@ See your own computer's AI usage on an iPhone. This is an unofficial mobile view
 - **Recap**: the same particle story as the desktop app, which you can save as a picture.
 
 Data path: Token Monitor on your computer → your own Cloudflare hub → iPhone.
+
+### Simplified from the desktop app
+
+The phone version is for viewing only. It has no settings, data export or account management.
+
+| Item | On the phone |
+|---|---|
+| Computers | One chosen computer, not several combined |
+| Live flow | The chart draws only the top 4. Tap to list the rest |
+| Models | Beyond 12, the rest are merged into one row |
+| Sessions | The latest 60 with totals. No per-prompt detail and no search |
+| Limits | Amount left and reset time only, no history |
+| Trends | A stacked chart of the last 90 days. No 3D skyline, heatmap or candlesticks |
+| Leaderboard | View and follow only. Join or leave on the computer |
+| Recap | The models chapter names only the top 6, the hours chapter covers this month, token breakdowns older than 30 days are estimated from the totals, and there is no video export |
+| Glass effect | No live refraction. Bright rims and translucency stand in for it to keep the phone smooth |
+| Look and language | Dark, Traditional Chinese and New Taiwan dollars only |
+| Pages left out | Subscriptions, service status and plugins |
 
 ### Install
 
