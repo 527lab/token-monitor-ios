@@ -1,7 +1,7 @@
 {
   "name": "token-monitor-ios",
   "private": true,
-  "version": "1.3.11",
+  "version": "1.3.12",
   "description": "Unofficial iPhone view for Token Monitor",
   "author": "Moriasta",
   "repository": {

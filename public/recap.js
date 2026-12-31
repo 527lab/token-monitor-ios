@@ -21,6 +21,7 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const padding = [0, 0];
 
 let controller = null;
+let controllerRoot = null;
 let starting = null;
 let preparing = null;
 let fetchController = null;
@@ -193,6 +194,11 @@ async function start() {
     saveImage,
     reduceMotion: () => reduced.matches
   });
+  controllerRoot = root.firstElementChild;
+}
+
+function mountController() {
+  if (controllerRoot && controllerRoot.parentNode !== root) root.replaceChildren(controllerRoot);
 }
 
 function update() {
@@ -203,6 +209,7 @@ function update() {
   // 原版只在用量差 5% 以上時才重排，多出一章或手動重新整理時要另外通知它。
   const { chapterIds } = window.TokenMonitorRecapModel.buildRecapSnapshot(history, { todayKey: data.todayKey, sessions });
   root.style.setProperty('--ui-text-scale', Math.min(1.25, Math.max(.95, parseFloat(getComputedStyle(document.documentElement).fontSize) / 17)));
+  mountController();
   controller.update({
     history,
     sessions: () => sessions,
@@ -288,7 +295,7 @@ export async function showRecap(request, { force = false, cacheKey = 'default' }
       controller.setActive(shown && !document.hidden);
       return fresh;
     } catch (error) {
-      if (generation === edition && !controller) message(error.message, () => showRecap(request, { cacheKey }));
+      if (generation === edition && (!controller || controllerRoot?.parentNode !== root)) message(error.message, () => showRecap(request, { cacheKey }));
       return false;
     } finally {
       if (starting === task) starting = null;
