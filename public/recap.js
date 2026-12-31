@@ -22,8 +22,11 @@ const padding = [0, 0];
 
 let controller = null;
 let starting = null;
+let preparing = null;
+let fetchController = null;
 let data = null;
 let loadedAt = 0;
+let loadedKey = '';
 let edition = 0;
 let shown = false;
 
@@ -225,41 +228,86 @@ function message(text, retry) {
   if (retry) box.append(Object.assign(document.createElement('button'), { type: 'button', textContent: '再試一次', onclick: retry }));
 }
 
-async function fetchRecap(request) {
+async function fetchRecap(request, cacheKey, generation) {
+  const current = new AbortController();
+  fetchController = current;
   try {
-    data = await request('/mobile/recap');
+    const fresh = await request('/mobile/recap', current.signal);
+    if (generation !== edition) return false;
+    data = fresh;
     loadedAt = Date.now();
-    try { localStorage.setItem(STORE, JSON.stringify(data)); } catch { /* 空間不足就不留離線版本 */ }
+    loadedKey = cacheKey;
+    try { localStorage.setItem(STORE, JSON.stringify({ key: cacheKey, data })); } catch { /* 空間不足就不留離線版本 */ }
     return true;
   } catch (error) {
+    if (current.signal.aborted || generation !== edition) return false;
     // 先播手機裡的舊資料；loadedAt 沒更新，所以下次畫面更新時會再抓一次。
-    data ||= JSON.parse(localStorage.getItem(STORE) || 'null');
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE) || 'null');
+      if (saved?.key === cacheKey) {
+        data = saved.data;
+        loadedKey = cacheKey;
+      }
+    } catch { /* 儲存空間不可用或舊快取損壞 */ }
     if (!data) throw error;
     return false;
+  } finally {
+    if (fetchController === current) fetchController = null;
   }
 }
 
-export async function showRecap(request, { force = false } = {}) {
+export async function showRecap(request, { force = false, cacheKey = 'default' } = {}) {
   shown = true;
   if (controller) controller.setActive(!document.hidden);
-  if (!force && controller && Date.now() - loadedAt < FRESH_MS) return true;
-  if (force) edition += 1;
+  if (!force && controller && loadedKey === cacheKey && Date.now() - loadedAt < FRESH_MS) return true;
+  if (force) {
+    edition += 1;
+    fetchController?.abort();
+    starting = null;
+  }
+  if (starting) return starting;
   if (!controller) message('正在整理你的一年…');
-  starting ||= (async () => {
+  const generation = edition;
+  const task = (async () => {
     try {
-      const fresh = await fetchRecap(request);
-      if (!controller) await start();
+      const fresh = await fetchRecap(request, cacheKey, generation);
+      if (generation !== edition) return false;
+      if (!controller) {
+        if (!preparing) {
+          const boot = start();
+          preparing = boot;
+          boot.then(
+            () => { if (preparing === boot) preparing = null; },
+            () => { if (preparing === boot) preparing = null; }
+          );
+        }
+        await preparing;
+      }
+      if (generation !== edition) return false;
       update();
       controller.setActive(shown && !document.hidden);
       return fresh;
     } catch (error) {
-      if (!controller) message(error.message, () => showRecap(request));
+      if (generation === edition && !controller) message(error.message, () => showRecap(request, { cacheKey }));
       return false;
     } finally {
-      starting = null;
+      if (starting === task) starting = null;
     }
   })();
-  return starting;
+  starting = task;
+  return task;
+}
+
+export function resetRecap() {
+  edition += 1;
+  fetchController?.abort();
+  fetchController = null;
+  starting = null;
+  data = null;
+  loadedAt = 0;
+  loadedKey = '';
+  controller?.setActive(false);
+  root.replaceChildren();
 }
 
 export function hideRecap() {

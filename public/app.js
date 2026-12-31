@@ -2,13 +2,14 @@ import { dragging, dragLens, grab, mark } from './drag.js';
 import { stretch } from './motion.js';
 import { renderOverview } from './overview.js';
 import { loadRank, showRank } from './rank.js';
-import { hideRecap, showRecap } from './recap.js';
+import { hideRecap, resetRecap, showRecap } from './recap.js';
 import { renderTrends } from './trends.js';
 import { ago, el, icon, setRate } from './ui.js';
 
 const STORE_KEY = 'tm.key';
 const STORE_DATA = 'tm.data.v3';
 const STORE_VIEW = 'tm.view.v2';
+const STORE_DEVICE = 'tm.device.v1';
 const POLL_MS = 20_000;
 const TIMEOUT_MS = 15_000;
 const OFFLINE_MS = 30 * 60_000;
@@ -23,13 +24,19 @@ const standalone = navigator.standalone === true || matchMedia('(display-mode: s
 
 const store = {
   get(name) { try { return localStorage.getItem(name); } catch { return null; } },
-  set(name, value) { try { localStorage.setItem(name, value); } catch { /* 私密瀏覽或空間不足 */ } }
+  set(name, value) { try { localStorage.setItem(name, value); } catch { /* 私密瀏覽或空間不足 */ } },
+  remove(name) { try { localStorage.removeItem(name); } catch { /* 私密瀏覽或儲存空間不可用 */ } }
 };
 
 function parse(text) { try { return JSON.parse(text); } catch { return null; } }
 
 const view = { page: 'overview', range: 'today', ...parse(store.get(STORE_VIEW)) };
+let selectedDevice = store.get(STORE_DEVICE) || null;
 let data = parse(store.get(STORE_DATA));
+if (data && selectedDevice && data.selected !== selectedDevice) {
+  data = null;
+  store.remove(STORE_DATA);
+}
 let key = readKey();
 let failure = null;
 let request = null;
@@ -83,7 +90,7 @@ function render() {
   showPage(view.page);
   if (view.page === 'trends') renderTrends($('trends'), data);
   else if (view.page === 'rank') showRank($('rank'), data.leaderboard);
-  else if (view.page === 'recap') showRecap(authorized);
+  else if (view.page === 'recap') showRecap((path, signal) => authorized(devicePath(path), signal), { cacheKey: selectedDevice || 'default' });
   else renderOverview($('overview'), data, view.range);
 }
 
@@ -95,7 +102,6 @@ function showPage(page) {
     else button.removeAttribute('aria-current');
   }
   $('tabs').style.setProperty('--tab', PAGES.indexOf(page));
-  $('device').textContent = TITLES[page] || data?.device.name || '';
   $('period').hidden = page !== 'overview';
   $('period-label').textContent = PERIODS[view.range];
   if (page !== 'recap') hideRecap();
@@ -113,12 +119,46 @@ function deviceMissing({ wanted, available = [] }) {
     : `已經連上，但還沒收到「${wanted}」的資料。請在電腦的 Token Monitor 選「連接到 Hub」，貼上網址和密鑰。這頁會自動更新。`;
 }
 
-async function authorized(path, signal = AbortSignal.timeout(TIMEOUT_MS)) {
-  const response = await fetch(path, { headers: { authorization: `Bearer ${key}` }, cache: 'no-store', signal }).catch(() => {
-    throw new Error('連不上 Hub，請檢查網路。');
-  });
-  if (!response.ok) throw new Error(`Hub 回報錯誤（${response.status}）。`);
-  return response.json();
+async function authorized(path, signal) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const abort = () => controller.abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  if (signal?.aborted) controller.abort();
+  try {
+    const response = await fetch(path, {
+      headers: { authorization: `Bearer ${key}` },
+      cache: 'no-store',
+      signal: controller.signal
+    }).catch(() => {
+      throw new Error('連不上 Hub，請檢查網路。');
+    });
+    if (!response.ok) throw new Error(`Hub 回報錯誤（${response.status}）。`);
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
+function devicePath(path) {
+  return selectedDevice ? `${path}?device=${encodeURIComponent(selectedDevice)}` : path;
+}
+
+function syncDevicePicker(body) {
+  const picker = $('device-picker');
+  const choices = [
+    { id: 'all', name: '全部裝置' },
+    ...(body.devices || [])
+  ];
+  picker.replaceChildren(...choices.map(({ id, name }) => {
+    const option = document.createElement('option');
+    option.value = id;
+    option.textContent = name;
+    return option;
+  }));
+  const active = selectedDevice || body.selected || 'all';
+  picker.value = choices.some(({ id }) => id === active) ? active : 'all';
 }
 
 // 主畫面 App 會一直留在記憶體，部署後要自己換新版。只在剛打開或手動重新整理時換，看到一半不打斷。
@@ -135,7 +175,7 @@ async function load() {
   request = current;
   const timer = setTimeout(() => current.abort(), TIMEOUT_MS);
   try {
-    const response = await fetch('/mobile/data', {
+    const response = await fetch(devicePath('/mobile/data'), {
       headers: { authorization: `Bearer ${key}`, 'x-have': data?.rev || '' },
       cache: 'no-store',
       signal: current.signal
@@ -143,7 +183,17 @@ async function load() {
     const body = response.ok ? await response.json() : await response.json().catch(() => ({}));
     if (request !== current) return;
     if (response.status === 401) return showPairing('金鑰不正確或已更換。請重新掃描電腦上 pair.html 的 QR Code。');
-    if (response.status === 404 && body.error === 'device_not_found') return showPairing(deviceMissing(body));
+    if (response.status === 404 && body.error === 'device_not_found') {
+      if (selectedDevice && selectedDevice !== 'all') {
+        selectedDevice = 'all';
+        store.set(STORE_DEVICE, selectedDevice);
+        $('device-picker').value = 'all';
+        request = null;
+        resetSelectedData();
+        return load();
+      }
+      return showPairing(deviceMissing(body));
+    }
     if (!response.ok) throw new Error(`Hub 回報錯誤（${response.status}）。`);
     if (outdated(body.app)) return location.reload();
     failure = null;
@@ -152,6 +202,7 @@ async function load() {
       return render();
     }
     data = body;
+    syncDevicePicker(body);
     const { now, rev, app, device, ...rest } = body;
     const next = JSON.stringify(rest);
     if (next !== content) { content = next; version += 1; }
@@ -178,7 +229,10 @@ async function refresh() {
   request?.abort();
   request = null;
   resumedAt = Date.now();
-  const reload = { rank: () => loadRank({ force: true }), recap: () => showRecap(authorized, { force: true }) }[view.page];
+  const reload = {
+    rank: () => loadRank({ force: true }),
+    recap: () => showRecap((path, signal) => authorized(devicePath(path), signal), { force: true, cacheKey: selectedDevice || 'default' })
+  }[view.page];
   const [, extra] = await Promise.all([
     load(),
     reload ? reload() : true,
@@ -197,6 +251,29 @@ function change(name, value) {
   view[name] = value;
   store.set(STORE_VIEW, JSON.stringify(view));
   render();
+}
+
+function resetSelectedData() {
+  data = null;
+  content = '';
+  drawn = '';
+  version += 1;
+  store.remove(STORE_DATA);
+  $('overview').replaceChildren();
+  $('trends').replaceChildren();
+  $('notice').textContent = '正在切換裝置…';
+  $('notice').hidden = false;
+  resetRecap();
+}
+
+function chooseDevice(value) {
+  if (!value || value === (selectedDevice || data?.selected || 'all')) return;
+  selectedDevice = value;
+  store.set(STORE_DEVICE, selectedDevice);
+  request?.abort();
+  request = null;
+  resetSelectedData();
+  load();
 }
 
 // 每一頁各自記住捲動位置，切回來時停在原本的地方。
@@ -274,6 +351,7 @@ $('period-menu').addEventListener('keydown', (event) => {
   options[(options.indexOf(document.activeElement) + step + options.length) % options.length].focus();
 });
 $('refresh').addEventListener('click', refresh);
+$('device-picker').addEventListener('change', ({ currentTarget }) => chooseDevice(currentTarget.value));
 $('pair').addEventListener('submit', (event) => {
   event.preventDefault();
   const next = keyFrom($('pair-input').value);
@@ -294,5 +372,9 @@ addEventListener('hashchange', () => { key = readKey(); load(); });
 
 $('install').hidden = standalone || !/iPhone|iPad/.test(navigator.userAgent);
 
-if (key) { render(); load(); } else showPairing();
+if (key) {
+  if (data) syncDevicePicker(data);
+  render();
+  load();
+} else showPairing();
 setInterval(() => { if (!document.hidden) load(); }, POLL_MS);

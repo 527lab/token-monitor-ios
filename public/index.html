@@ -33,7 +33,7 @@
   <header class="bar">
     <div class="bar-row">
       <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 5V2.5H3.2L8.6 8l-5.4 5.5H13V11" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>
-      <h1 id="device"></h1>
+      <h1><label class="sr-only" for="device-picker">選擇裝置</label><select id="device-picker" aria-label="選擇裝置"></select><span class="icon icon-chevron" aria-hidden="true"></span></h1>
       <button id="period" class="chip" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="period-menu"><span class="sr-only">統計期間：</span><span id="period-label"></span><span class="icon icon-chevron"></span></button>
       <button id="refresh" class="icon-button" type="button" aria-label="重新整理"><span class="icon icon-refresh"></span></button>
       <span id="refresh-status" class="sr-only" role="status"></span>

@@ -6,7 +6,7 @@
 
 在 iPhone 上看自己電腦的 AI 用量。這是 [Token Monitor](https://github.com/Javis603/token-monitor) 的非官方手機版，介面比照電腦版的儀表板，加入主畫面就能像 App 一樣開啟。
 
-- **總覽**：用量、即時流向、額度、會話、歸因分析。右上角切換今日到總計；流向的方框和會話都能點開看詳細。
+- **總覽**：用量、即時流向、額度、會話、歸因分析。頂端可切換裝置，右上角切換今日到總計；流向的方框和會話都能點開看詳細。
 - **趨勢**：每日堆疊圖與明細。
 - **排行**：社群排行榜與你的名次，點開可以看別人的公開頁、加入追蹤。
 - **回顧**：和電腦版同一套粒子動畫，可存成圖片分享。
@@ -19,7 +19,7 @@
 
 | 項目 | 手機版 |
 |---|---|
-| 電腦 | 只看指定的一台，不合併多台 |
+| 電腦 | 可看全部裝置加總，或切換查看單台 |
 | 即時流向 | 圖上只畫用量最高的 4 個，其餘點開看清單 |
 | 模型 | 超過 12 種時，後面的合併成一列 |
 | 會話 | 最近 60 個，看得到合計，看不到每則提問的明細，也不能搜尋 |
@@ -33,9 +33,9 @@
 
 ### 安裝
 
-需要 Windows、[Token Monitor](https://github.com/Javis603/token-monitor) 0.116.0 以上、Node.js 22 以上，以及免費的 Cloudflare 帳號。
+內建 hub 為 Token Monitor v0.118.0（`4f931b9`；core 188、cloudflare-worker 32）。需要 Windows、[Token Monitor](https://github.com/Javis603/token-monitor) 0.116.0 以上、Node.js 22 以上，以及免費的 Cloudflare 帳號。
 
-1. 下載這個儲存庫。打開 `wrangler.toml` 改兩行：`MOBILE_DEVICE` 改成你的電腦名稱，`LEADERBOARD_LOGIN` 填你的 GitHub 帳號，不看名次就留空。
+1. 下載這個儲存庫。`MOBILE_DEVICE` 預設為 `all`，留空或填 `all` 會顯示全部裝置加總；填 Token Monitor 顯示的裝置名稱，會把該台設為預設。手機上也能隨時切換裝置。`LEADERBOARD_LOGIN` 可填你的 GitHub 帳號，不看名次就留空。
 2. 雙擊 `setup.bat`。瀏覽器跳出 Cloudflare 時登入，按 Allow。第一次會問要不要建立 workers.dev 網域，選 yes。
 3. 完成後會自動打開 `pair.html`，照上面兩步做：
    - Token Monitor「設定 → 多裝置同步 → 連接到 Hub」，貼上網址和密鑰。
@@ -48,7 +48,7 @@
 | 狀況 | 處理 |
 |---|---|
 | 手機顯示「還沒收到資料」 | 步驟 3 的 Token Monitor 還沒設定好，設定後約一分鐘內會出現 |
-| 手機顯示「找不到你的電腦，目前只有…」 | 把 `wrangler.toml` 的 `MOBILE_DEVICE` 改成列出的名稱，再執行 `setup.bat` |
+| 手機顯示「找不到你的電腦，目前只有…」 | 若設定了 `MOBILE_DEVICE`，確認名稱正確或改為 `all`，再執行 `setup.bat`；也可在手機切換到「全部裝置」 |
 | 上傳到一半失敗、顯示超過額度 | Token Monitor 的「同步上傳頻率」改成每 10 分鐘 |
 | 會話只顯示工作區名稱，不是電腦上的標題 | Hub 預設不收標題。到 Cloudflare 後台把 `TOKEN_MONITOR_SYNC_SESSION_TITLES` 設為 `true`，並在 Token Monitor 的多裝置同步裡開啟標題同步 |
 | 重新整理後數字沒變 | 按鈕抓的是電腦已回報的最新資料，不能叫電腦立刻重算。使用中幾秒內會回報，閒置時約 5 分鐘一次 |
@@ -86,7 +86,7 @@
 | `public/` | iPhone 看到的畫面 |
 | `public/recap/` | 回顧的粒子引擎，上游原檔 |
 | `src/` | 給手機的唯讀端點 |
-| `hub/` | Token Monitor v0.116.0 的 hub，上游原檔 |
+| `hub/` | Token Monitor v0.118.0（`4f931b9`；core 188、cloudflare-worker 32）的 hub，上游原檔 |
 | `setup.mjs`、`pair.mjs` | 部署與產生配對頁 |
 | `test/` | `node --test` |
 
@@ -100,7 +100,7 @@
 
 ## English
 
-See your own computer's AI usage on an iPhone. This is an unofficial mobile view for [Token Monitor](https://github.com/Javis603/token-monitor). It follows the desktop dashboard and opens like an app once added to the Home Screen. The interface is in Traditional Chinese.
+See your AI usage on an iPhone. This is an unofficial mobile view for [Token Monitor](https://github.com/Javis603/token-monitor). It follows the desktop dashboard and opens like an app once added to the Home Screen. The interface is in Traditional Chinese.
 
 - **Overview**: usage, live flow, limits, sessions and breakdowns. Switch from today to all time at the top right. Tap a flow box or a session for details.
 - **Trends**: daily stacked chart and figures.
@@ -115,7 +115,7 @@ The phone version is for viewing only. It has no settings, data export or accoun
 
 | Item | On the phone |
 |---|---|
-| Computers | One chosen computer, not several combined |
+| Computers | All devices combined by default, with a choice to view one device |
 | Live flow | The chart draws only the top 4. Tap to list the rest |
 | Models | Beyond 12, the rest are merged into one row |
 | Sessions | The latest 60 with totals. No per-prompt detail and no search |
@@ -129,9 +129,9 @@ The phone version is for viewing only. It has no settings, data export or accoun
 
 ### Install
 
-You need Windows, [Token Monitor](https://github.com/Javis603/token-monitor) 0.116.0 or later, Node.js 22 or later, and a free Cloudflare account.
+The bundled hub is Token Monitor v0.118.0 (`4f931b9`; core 188, cloudflare-worker 32). You need Windows, [Token Monitor](https://github.com/Javis603/token-monitor) 0.116.0 or later, Node.js 22 or later, and a free Cloudflare account.
 
-1. Download this repository. Change two lines in `wrangler.toml`: set `MOBILE_DEVICE` to your computer's name, and `LEADERBOARD_LOGIN` to your GitHub username, or leave it empty to skip your rank.
+1. Download this repository. `MOBILE_DEVICE` defaults to `all`; leaving it empty or setting it to `all` shows a total across all devices. Set it to a device name shown by Token Monitor to make that device the default instead. You can also switch devices on the phone. Set `LEADERBOARD_LOGIN` to your GitHub username, or leave it empty to skip your rank.
 2. Double-click `setup.bat`. Sign in when Cloudflare opens in the browser and press Allow. The first run asks whether to create a workers.dev domain. Choose yes.
 3. `pair.html` opens when it is done. Follow its two steps:
    - In Token Monitor, go to Settings → Multi-device sync → Connect to a hub, and paste the address and secret.
@@ -144,7 +144,7 @@ To update, replace the files and run `setup.bat` again. Keys are kept, so there 
 | Problem | What to do |
 |---|---|
 | The phone says no data has arrived | Finish step 3 in Token Monitor. Data appears within about a minute |
-| The phone cannot find your computer and lists other names | Set `MOBILE_DEVICE` in `wrangler.toml` to one of the listed names and run `setup.bat` again |
+| The phone cannot find your computer and lists other names | If `MOBILE_DEVICE` is set, check the name or set it to `all`, then run `setup.bat` again. You can also switch to “全部裝置” on the phone |
 | Uploads fail over quota | Set the sync upload interval in Token Monitor to 10 minutes |
 | Sessions show workspace names, not their titles | The hub does not accept titles by default. Set `TOKEN_MONITOR_SYNC_SESSION_TITLES` to `true` in the Cloudflare dashboard and turn on title sync in Token Monitor |
 | Numbers do not change after refreshing | The button fetches what the computer last reported. It reports within seconds while in use and about every 5 minutes when idle |
@@ -182,7 +182,7 @@ Run `setup.bat` again to deploy the change.
 | `public/` | What the iPhone shows |
 | `public/recap/` | Recap particle engine, upstream files |
 | `src/` | Read-only endpoints for the phone |
-| `hub/` | The hub from Token Monitor v0.116.0, upstream files |
+| `hub/` | The hub from Token Monitor v0.118.0 (`4f931b9`; core 188, cloudflare-worker 32), upstream files |
 | `setup.mjs`, `pair.mjs` | Deployment and the pairing page |
 | `test/` | `node --test` |
 

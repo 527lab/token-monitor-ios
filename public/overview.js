@@ -226,7 +226,7 @@ function quotaCard(limits) {
     const rows = provider.windows.map((w) => quotaRow(w, provider)).filter(Boolean);
     const problem = provider.status === 'ok' ? (rows.length ? '' : '沒有額度資料') : PROBLEMS[provider.status] || '讀取失敗，請看電腦上的訊息';
     return el('div', { className: 'provider' },
-      el('h3', {}, icon(provider.icon), provider.name, el('small', { textContent: provider.plan })),
+      el('h3', {}, icon(provider.icon), provider.name, el('small', { textContent: [provider.plan, provider.account].filter(Boolean).join(' · ') })),
       problem ? el('p', { className: 'problem', textContent: problem }) : null, rows);
   }));
 }

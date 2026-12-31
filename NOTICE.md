@@ -12,7 +12,7 @@
 
 | 內容 | 權利人 | 授權 |
 |---|---|---|
-| `hub/` | Javis，未修改，取自 Token Monitor `bfd3bc5`（v0.116.0） | MIT，[全文](licenses/token-monitor.txt) |
+| `hub/` | Javis，未修改，取自 Token Monitor `4f931b9`（v0.118.0；core 188、cloudflare-worker 32） | MIT，[全文](licenses/token-monitor.txt) |
 | `public/recap/` | Javis，未修改；`strings.js` 摘自繁體中文語系檔 | MIT，同上 |
 | `src/*.cjs`、`public/shared/` | Javis；前者只改副檔名與一行載入路徑，後者未修改 | MIT，同上 |
 | `public/icon.png` | Javis，Token Monitor 的標誌，只縮小尺寸 | MIT，同上 |
@@ -52,7 +52,7 @@ The repository as a whole is under the [MIT License](LICENSE). The table shows w
 
 | Content | Rights holder | Licence |
 |---|---|---|
-| `hub/` | Javis, unmodified, from Token Monitor `bfd3bc5` (v0.116.0) | MIT, [full text](licenses/token-monitor.txt) |
+| `hub/` | Javis, unmodified, from Token Monitor `4f931b9` (v0.118.0; core 188, cloudflare-worker 32) | MIT, [full text](licenses/token-monitor.txt) |
 | `public/recap/` | Javis, unmodified; `strings.js` is an extract of the Traditional Chinese locale | MIT, as above |
 | `src/*.cjs`, `public/shared/` | Javis; the former changes only the file extension and one import path, the latter is unmodified | MIT, as above |
 | `public/icon.png` | Javis, the Token Monitor logo, resized only | MIT, as above |
