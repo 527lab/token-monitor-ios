@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.bat eol=crlf
+*.jpg binary
+*.png binary
+# 上游原檔要逐位元組相同
+hub/** -text
+public/recap/** -text

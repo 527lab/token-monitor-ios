@@ -1,0 +1,22 @@
+name = "token-monitor-hub"
+main = "src/index.js"
+compatibility_date = "2025-05-01"
+keep_vars = true
+
+[assets]
+directory = "./public"
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "HubDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["HubDO"]
+
+[vars]
+STALE_AFTER_MS = "600000"
+# 要看哪一台電腦，填 Token Monitor 顯示的名稱
+MOBILE_DEVICE = "MY-PC"
+# 排行榜上的 GitHub 帳號，留空就只看榜單
+LEADERBOARD_LOGIN = ""
