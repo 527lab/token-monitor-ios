@@ -16,7 +16,7 @@ new_sqlite_classes = ["HubDO"]
 
 [vars]
 STALE_AFTER_MS = "600000"
-# 要看哪一台電腦，填 Token Monitor 顯示的名稱
-MOBILE_DEVICE = "MY-PC"
+# 留空或 all 顯示全部裝置；填名稱可設定預設裝置
+MOBILE_DEVICE = "all"
 # 排行榜上的 GitHub 帳號，留空就只看榜單
 LEADERBOARD_LOGIN = ""

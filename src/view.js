@@ -2,6 +2,7 @@ import usage from '../hub/shared/usage.js';
 import sessionLive from '../hub/shared/sessionLive.js';
 import limitProviders from '../hub/shared/limits/providers.js';
 import clientCatalog from './clientCatalog.cjs';
+import { accountLabels, everyAccount, withPlanLabels } from './limits.js';
 import vendors from './vendorPresentation.cjs';
 
 const TREND_DAYS = 90;
@@ -9,6 +10,7 @@ const MAX_SESSIONS = 60;
 const MAX_MODELS = 12;
 const DAY_MS = 86_400_000;
 const HIDDEN_LIMIT_STATUSES = new Set(['disabled', 'notConfigured']);
+const PARTS = ['cacheReadTokens', 'cacheWriteTokens', 'outputTokens', 'unclassifiedTokens'];
 
 const num = (value) => Number(value) || 0;
 const sum = (rows, key) => rows.reduce((total, row) => total + num(row?.[key]), 0);
@@ -20,6 +22,35 @@ export function findDevice(devices, wanted) {
   return devices.find((d) => normalizeName(d.deviceId) === name)
     || devices.find((d) => normalizeName(d.hostname) === name)
     || null;
+}
+
+export const deviceName = (device) => String(device.hostname || device.deviceId || '').trim();
+
+// 裝置切換清單；同名的電腦補上裝置 ID 才分得出來。
+export function deviceChoices(devices) {
+  const names = devices.map(deviceName);
+  return devices
+    .map((d, i) => ({ id: d.deviceId, name: names.indexOf(names[i]) === names.lastIndexOf(names[i]) ? names[i] : `${names[i]} (${d.deviceId})` }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const listOf = (target) => (Array.isArray(target) ? target : [target]);
+const stamp = (d) => Date.parse(d.receivedAt || d.updatedAt || '') || 0;
+// 多台電腦在不同時區時，「今天」以最近回報的那台為準。
+const timeZoneOf = (target) => listOf(target).reduce((latest, d) => (stamp(d) > stamp(latest) ? d : latest)).periodWindows?.timeZone;
+
+// 上游合併歷史時，把沒有細項的日子整筆記成「未分類」；還原成單台只有總數的樣子，fillParts 才能用總計補回。
+function asBareDay(day) {
+  if (day.tokenComponentsAvailable === true || PARTS.slice(0, 3).some((key) => num(day[key]) > 0) || num(day.unclassifiedTokens) < num(day.tokens)) return day;
+  const { unclassifiedTokens, ...rest } = day;
+  return rest;
+}
+
+// 單台沿用電腦上傳的原始歷史；多台交給上游 aggregateHistory 加總，和 Hub 的 /api/history 一致。
+function historyOf(list) {
+  if (list.length === 1) return list[0].history || {};
+  const merged = usage.aggregateHistory(list);
+  return { ...merged, daily: merged.daily.map(asBareDay), dailyTotals: merged.dailyTotals || [] };
 }
 
 const vendorById = new Map(vendors.VENDOR_PRESENTATION.map((entry) => [entry.id, entry]));
@@ -193,8 +224,8 @@ function pairMap(tokens = {}, costs = {}) {
   return Object.fromEntries(Object.keys(tokens).map((id) => [id, { tokens: num(tokens[id]), cost: num(costs[id]) }]));
 }
 
-function recentDays(device, today, todayKey) {
-  const byDate = new Map((device.history?.daily || []).map((d) => [String(d.date).slice(0, 10), d]));
+function recentDays(daily, today, todayKey) {
+  const byDate = new Map((daily || []).map((d) => [String(d.date).slice(0, 10), d]));
   const days = Array.from({ length: TREND_DAYS }, (_, i) => {
     const date = shiftDay(todayKey, i - TREND_DAYS + 1);
     return { ...byDate.get(date), date };
@@ -250,27 +281,29 @@ function limitWindow(window) {
   };
 }
 
-function limitsView(limits) {
+function limitsView(limits, deviceNames) {
   const { LIMIT_PROVIDER_IDS: ids, LIMIT_PROVIDER_LABELS: labels } = limitProviders;
   // 和電腦版相同：剩最少的排最前面，讀不到的排最後。
   const tightest = (p) => (p.status === 'ok' ? Math.min(100, ...p.windows.map((w) => w.left ?? 100)) : 1000);
-  return (limits?.providers || [])
-    .filter((p) => !HIDDEN_LIMIT_STATUSES.has(p.status))
-    .map((p) => ({
+  const rows = (limits?.providers || []).filter((p) => !HIDDEN_LIMIT_STATUSES.has(p.status));
+  const accounts = accountLabels(rows, deviceNames);
+  return rows
+    .map((p, i) => ({
       id: p.provider,
       name: labels[p.provider] || p.provider,
       icon: vendors.ROW_ICON_MASKS[p.provider] || null,
       color: brandColor(p.provider),
       plan: p.planLabel || p.accountLabel || '',
+      account: accounts[i],
       status: p.status,
       windows: (p.windows || []).map(limitWindow)
     }))
-    .sort((a, b) => tightest(a) - tightest(b) || ids.indexOf(a.id) - ids.indexOf(b.id));
+    .sort((a, b) => tightest(a) - tightest(b) || ids.indexOf(a.id) - ids.indexOf(b.id) || a.account.localeCompare(b.account));
 }
 
-// 每段期間裡，今天以前的日期。
-export function pastWindows(device, nowMs = Date.now()) {
-  const todayKey = dayKey(nowMs, device.periodWindows?.timeZone);
+// 每段期間裡，今天以前的日期。可傳一台或多台電腦。
+export function pastWindows(target, nowMs = Date.now()) {
+  const todayKey = dayKey(nowMs, timeZoneOf(target));
   const before = (count) => Array.from({ length: count }, (_, i) => shiftDay(todayKey, i - count));
   return {
     yesterday: before(1),
@@ -281,13 +314,15 @@ export function pastWindows(device, nowMs = Date.now()) {
   };
 }
 
-export function mobileView(device, name, { staleAfterMs, usdToTwd, leaderboard = '', past = {} }, nowMs = Date.now()) {
-  const stats = usage.aggregateDevices([device], staleAfterMs, nowMs);
+// target 是一台電腦，或「全部裝置」時的電腦陣列；加總都交給上游 aggregateDevices。
+export function mobileView(target, name, { staleAfterMs, usdToTwd, leaderboard = '', past = {}, limitPresentation = null }, nowMs = Date.now()) {
+  const list = listOf(target);
+  const stats = usage.aggregateDevices(list, staleAfterMs, nowMs);
   const { today, month, allTime } = stats.periods;
-  const [info] = stats.devices;
+  const history = historyOf(list);
 
-  const todayKey = dayKey(nowMs, device.periodWindows?.timeZone);
-  const days = recentDays(device, today, todayKey);
+  const todayKey = dayKey(nowMs, timeZoneOf(list));
+  const days = recentDays(history.daily, today, todayKey);
   const since = (from, to = todayKey) => days.filter((d) => d.date >= from && d.date <= to);
   const detailed = (name) => {
     const found = past[name];
@@ -295,14 +330,17 @@ export function mobileView(device, name, { staleAfterMs, usdToTwd, leaderboard =
     return found.needsToday ? usage.mergePeriods(found.period, today) : found.period;
   };
   const range = (name, from, to) => pastRange(detailed(name), since(from, to), nowMs);
-  const { summary } = usage.aggregateHistory([device]);
+  const { summary } = list.length === 1 ? usage.aggregateHistory(list) : history;
 
   const monthRange = nativeRange(month, since(`${todayKey.slice(0, 7)}-01`), nowMs);
   // 會話太多時，電腦上傳的本月明細會省略一部分，改用逐日資料補齊。
-  if (device.sessionDetailsOmitted?.month > 0 && past.month) Object.assign(monthRange, sessionPart(detailed('month'), nowMs));
+  if (stats.sessionDetailsOmitted?.month > 0 && past.month) Object.assign(monthRange, sessionPart(detailed('month'), nowMs));
 
+  const limits = withPlanLabels(everyAccount(stats.limits, list, staleAfterMs, nowMs), limitPresentation);
+  const receivedAt = stats.devices.map((d) => d.receivedAt).filter(Boolean).sort().at(-1) || null;
   return {
-    device: { name, online: !info.stale, receivedAt: info.receivedAt },
+    // 全部裝置時，只要有一台在回報就算在線上。
+    device: { name, online: stats.devices.some((d) => !d.stale), receivedAt, count: list.length },
     usdToTwd,
     leaderboard,
     ranges: {
@@ -325,7 +363,7 @@ export function mobileView(device, name, { staleAfterMs, usdToTwd, leaderboard =
       messages: num(summary.messages)
     },
     trend: trendView(days),
-    limits: limitsView(stats.limits),
+    limits: limitsView(limits, new Map(list.map((d) => [d.deviceId, deviceName(d)]))),
     now: new Date(nowMs).toISOString()
   };
 }
@@ -375,7 +413,6 @@ function earlierProjects(allTime, sessions, lastUsedAt) {
   });
 }
 
-const PARTS = ['cacheReadTokens', 'cacheWriteTokens', 'outputTokens', 'unclassifiedTokens'];
 const yearsOf = (dates) => new Set(dates.map((date) => date.slice(0, 4)));
 
 // 電腦只上傳最近 30 天的寫出與快取細項。更早那段的總量，等於總計減掉這 30 天，再照每天用量攤回去。
@@ -391,11 +428,12 @@ function fillParts(daily, allTime) {
   return daily.map((d) => (bare.has(d) ? { ...d, ...Object.fromEntries(PARTS.map((key) => [key, Math.round(d.tokens * left[key] / tokens)])) } : d));
 }
 
-export function recapView(device, { staleAfterMs, usdToTwd }, nowMs = Date.now()) {
-  const { today, month, allTime } = usage.aggregateDevices([device], staleAfterMs, nowMs).periods;
-  const todayKey = dayKey(nowMs, device.periodWindows?.timeZone);
-  const history = device.history || {};
-  const live = recentDays(device, today, todayKey).at(-1);
+export function recapView(target, { staleAfterMs, usdToTwd }, nowMs = Date.now()) {
+  const list = listOf(target);
+  const { today, month, allTime } = usage.aggregateDevices(list, staleAfterMs, nowMs).periods;
+  const todayKey = dayKey(nowMs, timeZoneOf(list));
+  const history = historyOf(list);
+  const live = recentDays(history.daily, today, todayKey).at(-1);
   const daily = (history.daily || []).filter((d) => String(d.date).slice(0, 10) !== todayKey);
   if (num(live.tokens) > 0) daily.push(live);
 

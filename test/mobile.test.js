@@ -66,6 +66,8 @@ test('手機金鑰只能讀 /mobile/data', async (t) => {
   assert.equal((await instance.fetch(request('/mobile/data', KEY, { method: 'POST' }))).status, 405);
   assert.equal((await instance.fetch(request('/mobile/recap', KEY))).status, 200);
   assert.equal((await instance.fetch(request('/mobile/recap'))).status, 401);
+  assert.equal((await instance.fetch(request('/mobile/recap', 'hub-secret'))).status, 401);
+  assert.equal((await instance.fetch(request('/mobile/recap', KEY, { method: 'POST' }))).status, 405);
   assert.equal((await instance.fetch(request('/api/stats', KEY))).status, 401);
   assert.equal((await instance.fetch(request('/api/devices/my-pc', KEY, { method: 'DELETE' }))).status, 401);
 });
@@ -73,6 +75,7 @@ test('手機金鑰只能讀 /mobile/data', async (t) => {
 test('沒設定手機金鑰時一律拒絕', async () => {
   const instance = hub([device()], { MOBILE_DEVICE: 'MY-PC', TOKEN_MONITOR_SECRET: 'hub-secret' });
   assert.equal((await instance.fetch(request('/mobile/data'))).status, 503);
+  assert.equal((await instance.fetch(request('/mobile/recap'))).status, 503);
 });
 
 test('只找指定的電腦', async () => {
@@ -84,6 +87,89 @@ test('只找指定的電腦', async () => {
   const response = await hub([other]).fetch(request('/mobile/data', KEY));
   assert.equal(response.status, 404);
   assert.deepEqual((await response.json()).available, ['laptop']);
+});
+
+test('MOBILE_DEVICE 留空或 all 時加總全部裝置，且回傳可動態切換的清單', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ usd: { twd: 31.2 } }));
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const first = device();
+  const secondBase = device();
+  const second = device({
+    deviceId: 'laptop',
+    hostname: 'laptop',
+    periods: {
+      ...secondBase.periods,
+      today: { ...secondBase.periods.today, totalTokens: 2500 }
+    }
+  });
+  for (const setting of ['', 'all']) {
+    const response = await hub([first, second], { MOBILE_KEY: KEY, MOBILE_DEVICE: setting, TOKEN_MONITOR_SECRET: 'hub-secret' })
+      .fetch(request('/mobile/data', KEY));
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.selected, 'all');
+    assert.equal(body.ranges.today.tokens, 3500);
+    assert.deepEqual(body.devices, [{ id: 'laptop', name: 'laptop' }, { id: 'my-pc', name: 'my-pc' }]);
+  }
+});
+
+test('?device 可切換單台或全部裝置，未知裝置明確回報', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ usd: { twd: 31.2 } }));
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const first = device();
+  const secondBase = device();
+  const second = device({
+    deviceId: 'laptop',
+    hostname: 'laptop',
+    periods: {
+      ...secondBase.periods,
+      today: { ...secondBase.periods.today, totalTokens: 2500 }
+    }
+  });
+  const instance = hub([first, second]);
+  const one = await (await instance.fetch(request('/mobile/data?device=laptop', KEY))).json();
+  assert.equal(one.selected, 'laptop');
+  assert.equal(one.device.name, 'laptop');
+  assert.equal(one.ranges.today.tokens, 2500);
+
+  const allData = await (await instance.fetch(request('/mobile/data?device=all', KEY))).json();
+  assert.equal(allData.selected, 'all');
+  assert.equal(allData.ranges.today.tokens, 3500);
+  const all = await (await instance.fetch(request('/mobile/recap?device=all', KEY))).json();
+  assert.equal(all.selected, 'all');
+  const recapOne = await (await instance.fetch(request('/mobile/recap?device=my-pc', KEY))).json();
+  assert.equal(recapOne.selected, 'my-pc');
+
+  const missing = await instance.fetch(request('/mobile/data?device=gone', KEY));
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).error, 'device_not_found');
+});
+
+test('全部裝置時同一供應商的不同帳號都有遮罩後的識別名稱', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ usd: { twd: 31.2 } }));
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const accountDevice = (id, hostname, email) => device({
+    deviceId: id,
+    hostname,
+    limits: {
+      providers: [{
+        provider: 'claude',
+        status: 'ok',
+        accountEmail: email,
+        windows: [{ kind: 'session', usedPercent: 40 }]
+      }]
+    }
+  });
+  const response = await hub([
+    accountDevice('pc-a', 'PC A', 'alice@example.com'),
+    accountDevice('pc-b', 'PC B', 'bob@example.com')
+  ], { MOBILE_KEY: KEY, MOBILE_DEVICE: 'all', TOKEN_MONITOR_SECRET: 'hub-secret' }).fetch(request('/mobile/data', KEY));
+  const { limits } = await response.json();
+  const claude = limits.filter(({ id }) => id === 'claude');
+  assert.equal(claude.length, 2);
+  assert.ok(claude.every(({ account }) => account));
+  assert.notEqual(claude[0].account, claude[1].account);
+  assert.doesNotMatch(JSON.stringify(claude), /alice@example|bob@example/);
 });
 
 const view = (d = device(), now = NOW) => mobileView(d, 'MY-PC', { staleAfterMs: 600000, usdToTwd: 31.5 }, now);
