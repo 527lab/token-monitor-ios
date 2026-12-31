@@ -4,6 +4,8 @@ import limitProviders from '../hub/shared/limits/providers.js';
 import clientCatalog from './clientCatalog.cjs';
 import { accountLabels, everyAccount, withPlanLabels } from './limits.js';
 import vendors from './vendorPresentation.cjs';
+import localModelConfig from './local-models.json' with { type: 'json' };
+import { createHostBreakdown, createModelResolver } from './localModels.js';
 
 const TREND_DAYS = 90;
 const MAX_SESSIONS = 60;
@@ -67,9 +69,10 @@ const toolStyle = (id) => ({
   color: brandColor(id)
 });
 
-function modelStyle(model) {
-  const vendor = vendors.modelVendorFor(model);
-  return { name: model, icon: vendors.ROW_ICON_MASKS[vendor] || null, color: brandColor(vendor) };
+function modelStyle(model, resolveModel) {
+  const resolved = resolveModel(model);
+  const vendor = resolved.vendor || vendors.modelVendorFor(resolved.displayName);
+  return { name: resolved.name, icon: vendors.ROW_ICON_MASKS[vendor] || null, color: brandColor(vendor) };
 }
 
 function ranked(tokens = {}, costs = {}, style) {
@@ -77,6 +80,32 @@ function ranked(tokens = {}, costs = {}, style) {
     .map((id) => ({ ...style(id), tokens: num(tokens[id]), cost: num(costs[id]) }))
     .filter((row) => row.tokens > 0 || row.cost > 0)
     .sort((a, b) => b.tokens - a.tokens);
+}
+
+function rankedModels(tokens = {}, costs = {}, resolveModel) {
+  const rows = new Map();
+  for (const [id, value] of Object.entries(tokens || {})) {
+    const style = modelStyle(id, resolveModel);
+    const row = rows.get(style.name) || { ...style, tokens: 0, cost: 0 };
+    row.tokens += num(value);
+    row.cost += num(costs?.[id]);
+    rows.set(style.name, row);
+  }
+  return [...rows.values()]
+    .filter((row) => row.tokens > 0 || row.cost > 0)
+    .sort((a, b) => b.tokens - a.tokens);
+}
+
+function hostBreakdown(tokens, costs, config, resolveModel) {
+  const breakdown = createHostBreakdown(tokens, costs, config, resolveModel);
+  if (!breakdown) return null;
+  for (const host of breakdown.hosts) {
+    host.models = host.models.map((model) => {
+      const vendor = model.vendor || vendors.modelVendorFor(model.name);
+      return { ...model, icon: vendors.ROW_ICON_MASKS[vendor] || null, color: brandColor(vendor) };
+    });
+  }
+  return breakdown;
 }
 
 function foldTail(rows) {
@@ -95,7 +124,7 @@ function tokenParts(row, total) {
   return { input: Math.max(0, total - cacheRead - cacheWrite - output - unknown), cacheRead, cacheWrite, output, unknown };
 }
 
-function sessionViews(sessions, nowMs) {
+function sessionViews(sessions, nowMs, resolveModel) {
   return Object.values(sessions || {})
     .sort((a, b) => String(b.lastUsedAt || '').localeCompare(String(a.lastUsedAt || '')))
     .map((s) => {
@@ -112,7 +141,7 @@ function sessionViews(sessions, nowMs) {
         lastUsedAt: s.lastUsedAt || null,
         effort: s.reasoningEffort || '',
         context: num(s.contextWindow) > 0 ? Math.round((num(s.contextTokens) / s.contextWindow) * 100) : null,
-        model: s.latestModel || Object.entries(s.models || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '',
+        model: resolveModel(s.latestModel || Object.entries(s.models || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '').name,
         state: sessionLive.sessionActivityState(s, nowMs),
         tokens: num(s.totalTokens),
         cost: num(s.costUsd)
@@ -120,12 +149,12 @@ function sessionViews(sessions, nowMs) {
     });
 }
 
-function workspaceViews(period, sessions) {
+function workspaceViews(period, sessions, resolveModel) {
   const projects = new Map();
   for (const s of Object.values(sessions || {})) {
     if (!s.projectLabel) continue;
     const project = projects.get(s.projectLabel)
-      || { name: s.projectLabel, tokens: 0, cost: 0, clients: {}, models: {}, parts: tokenParts({}, 0) };
+      || { name: s.projectLabel, tokens: 0, cost: 0, clients: {}, models: Object.create(null), parts: tokenParts({}, 0) };
     project.tokens += num(s.totalTokens);
     project.cost += num(s.costUsd);
     project.clients[s.client] = num(project.clients[s.client]) + num(s.totalTokens);
@@ -142,21 +171,21 @@ function workspaceViews(period, sessions) {
   return [...projects.values()]
     .sort((a, b) => b.tokens - a.tokens)
     .map(({ clients, models, ...project }) => ({
-      ...project, tools: ranked(clients, {}, toolStyle), models: foldTail(ranked(models, {}, modelStyle))
+      ...project, tools: ranked(clients, {}, toolStyle), models: foldTail(rankedModels(models, {}, resolveModel))
     }));
 }
 
-function sessionPart(period, nowMs) {
-  const sessions = sessionViews(period.sessions, nowMs);
+function sessionPart(period, nowMs, resolveModel) {
+  const sessions = sessionViews(period.sessions, nowMs, resolveModel);
   return {
     sessionCount: sessions.length,
     running: sessions.filter((s) => s.state === 'running').length,
     sessions: sessions.slice(0, MAX_SESSIONS),
-    workspaces: workspaceViews(period, period.sessions)
+    workspaces: workspaceViews(period, period.sessions, resolveModel)
   };
 }
 
-function nativeRange(period, days, nowMs) {
+function nativeRange(period, days, nowMs, resolveModel, config) {
   const messages = sum(Object.values(period.sessions || {}), 'messageCount');
   return {
     tokens: num(period.totalTokens),
@@ -165,28 +194,30 @@ function nativeRange(period, days, nowMs) {
     messages: Math.max(messages, sum(days, 'messages')),
     activeMs: sum(days, 'activeTimeMs'),
     tools: ranked(period.clients, period.clientCosts, toolStyle),
-    models: foldTail(ranked(period.models, period.modelCosts, modelStyle)),
-    ...sessionPart(period, nowMs)
+    models: foldTail(rankedModels(period.models, period.modelCosts, resolveModel)),
+    hostBreakdown: hostBreakdown(period.models, period.modelCosts, config, resolveModel),
+    ...sessionPart(period, nowMs, resolveModel)
   };
 }
 
 function addMaps(days, key) {
-  const tokens = {};
-  const costs = {};
+  const tokens = Object.create(null);
+  const costs = Object.create(null);
   for (const day of days) {
     for (const [id, row] of Object.entries(day[key] || {})) {
-      tokens[id] = num(tokens[id]) + num(row.tokens);
-      costs[id] = num(costs[id]) + num(row.cost);
+      tokens[id] = (Object.hasOwn(tokens, id) ? num(tokens[id]) : 0) + num(row.tokens);
+      costs[id] = (Object.hasOwn(costs, id) ? num(costs[id]) : 0) + num(row.cost);
     }
   }
   return [tokens, costs];
 }
 
-function historyRange(days) {
+function historyRange(days, resolveModel, config) {
   const tokens = sum(days, 'tokens');
   const totals = Object.fromEntries(
     ['cacheReadTokens', 'cacheWriteTokens', 'outputTokens', 'unclassifiedTokens'].map((key) => [key, sum(days, key)])
   );
+  const [models, modelCosts] = addMaps(days, 'perModel');
   return {
     tokens,
     cost: sum(days, 'cost'),
@@ -194,7 +225,8 @@ function historyRange(days) {
     messages: sum(days, 'messages'),
     activeMs: sum(days, 'activeTimeMs'),
     tools: ranked(...addMaps(days, 'perClient'), toolStyle),
-    models: foldTail(ranked(...addMaps(days, 'perModel'), modelStyle)),
+    models: foldTail(rankedModels(models, modelCosts, resolveModel)),
+    hostBreakdown: hostBreakdown(models, modelCosts, config, resolveModel),
     sessionCount: 0,
     sessions: null,
     workspaces: null
@@ -202,10 +234,12 @@ function historyRange(days) {
 }
 
 // 電腦清掉舊紀錄後，逐筆會話會少於每日歷史，這時總數以歷史為準。
-function pastRange(period, days, nowMs) {
-  const history = historyRange(days);
+function pastRange(period, days, nowMs, resolveModel, config) {
+  const history = historyRange(days, resolveModel, config);
   if (!period) return history;
-  return num(period.totalTokens) >= history.tokens ? nativeRange(period, days, nowMs) : { ...history, ...sessionPart(period, nowMs) };
+  return num(period.totalTokens) >= history.tokens
+    ? nativeRange(period, days, nowMs, resolveModel, config)
+    : { ...history, ...sessionPart(period, nowMs, resolveModel) };
 }
 
 const weekday = (key) => (new Date(`${key}T00:00:00Z`).getUTCDay() + 6) % 7;
@@ -248,21 +282,33 @@ function recentDays(daily, today, todayKey) {
   return days;
 }
 
-function trendView(days) {
-  const styles = { tools: {}, models: {} };
+function trendView(days, resolveModel) {
+  const styles = { tools: Object.create(null), models: Object.create(null) };
   const compact = (map, group, style) => Object.fromEntries(Object.entries(map || {})
     .filter(([, row]) => num(row.tokens) > 0 || num(row.cost) > 0)
     .map(([id, row]) => {
       styles[group][id] ||= style(id);
       return [id, [num(row.tokens), num(row.cost)]];
     }));
+  const compactModels = (map) => {
+    const merged = new Map();
+    for (const [id, row] of Object.entries(map || {})) {
+      const model = resolveModel(id);
+      const previous = merged.get(model.name) || { tokens: 0, cost: 0 };
+      previous.tokens += num(row.tokens);
+      previous.cost += num(row.cost);
+      merged.set(model.name, previous);
+      styles.models[model.name] ||= modelStyle(id, resolveModel);
+    }
+    return Object.fromEntries([...merged].map(([id, row]) => [id, [row.tokens, row.cost]]));
+  };
   return {
     days: days.map((day) => ({
       date: day.date,
       tokens: num(day.tokens),
       cost: num(day.cost),
       tools: compact(day.perClient, 'tools', toolStyle),
-      models: compact(day.perModel, 'models', modelStyle)
+      models: compactModels(day.perModel)
     })),
     styles
   };
@@ -315,8 +361,10 @@ export function pastWindows(target, nowMs = Date.now()) {
 }
 
 // target 是一台電腦，或「全部裝置」時的電腦陣列；加總都交給上游 aggregateDevices。
-export function mobileView(target, name, { staleAfterMs, usdToTwd, leaderboard = '', past = {}, limitPresentation = null }, nowMs = Date.now()) {
+export function mobileView(target, name, { staleAfterMs, usdToTwd, leaderboard = '', past = {}, limitPresentation = null, modelConfig = localModelConfig }, nowMs = Date.now()) {
   const list = listOf(target);
+  const config = modelConfig;
+  const resolveModel = createModelResolver(config);
   const stats = usage.aggregateDevices(list, staleAfterMs, nowMs);
   const { today, month, allTime } = stats.periods;
   const history = historyOf(list);
@@ -329,28 +377,31 @@ export function mobileView(target, name, { staleAfterMs, usdToTwd, leaderboard =
     if (!found) return null;
     return found.needsToday ? usage.mergePeriods(found.period, today) : found.period;
   };
-  const range = (name, from, to) => pastRange(detailed(name), since(from, to), nowMs);
+  const range = (name, from, to) => pastRange(detailed(name), since(from, to), nowMs, resolveModel, config);
   const { summary } = list.length === 1 ? usage.aggregateHistory(list) : history;
 
-  const monthRange = nativeRange(month, since(`${todayKey.slice(0, 7)}-01`), nowMs);
+  const monthRange = nativeRange(month, since(`${todayKey.slice(0, 7)}-01`), nowMs, resolveModel, config);
   // 會話太多時，電腦上傳的本月明細會省略一部分，改用逐日資料補齊。
-  if (stats.sessionDetailsOmitted?.month > 0 && past.month) Object.assign(monthRange, sessionPart(detailed('month'), nowMs));
+  if (stats.sessionDetailsOmitted?.month > 0 && past.month) Object.assign(monthRange, sessionPart(detailed('month'), nowMs, resolveModel));
 
   const limits = withPlanLabels(everyAccount(stats.limits, list, staleAfterMs, nowMs), limitPresentation);
   const receivedAt = stats.devices.map((d) => d.receivedAt).filter(Boolean).sort().at(-1) || null;
+  const favoriteModel = resolveModel(summary.favoriteModel || '');
   return {
     // 全部裝置時，只要有一台在回報就算在線上。
     device: { name, online: stats.devices.some((d) => !d.stale), receivedAt, count: list.length },
     usdToTwd,
+    display: { currency: config.display?.currency === 'TWD' ? 'TWD' : 'USD' },
+    hostBreakdownNote: config.hostBreakdownNote || '',
     leaderboard,
     ranges: {
-      today: nativeRange(today, since(todayKey), nowMs),
+      today: nativeRange(today, since(todayKey), nowMs, resolveModel, config),
       yesterday: range('yesterday', shiftDay(todayKey, -1), shiftDay(todayKey, -1)),
       week: range('week', shiftDay(todayKey, -weekday(todayKey))),
       last7: range('last7', shiftDay(todayKey, -6)),
       last30: range('last30', shiftDay(todayKey, -29)),
       month: monthRange,
-      allTime: { ...nativeRange(allTime, [], nowMs), messages: num(summary.messages), activeMs: num(summary.activeTimeMs), sessions: null }
+      allTime: { ...nativeRange(allTime, [], nowMs, resolveModel, config), messages: num(summary.messages), activeMs: num(summary.activeTimeMs), sessions: null }
     },
     summary: {
       tokens: Math.max(num(summary.totalTokens), num(allTime.totalTokens)),
@@ -359,10 +410,10 @@ export function mobileView(target, name, { staleAfterMs, usdToTwd, leaderboard =
       streak: num(summary.currentStreak),
       activeMs: num(summary.activeTimeMs),
       peak: num(summary.peakDayTokens),
-      model: summary.favoriteModel || '',
+      model: favoriteModel.name,
       messages: num(summary.messages)
     },
-    trend: trendView(days),
+    trend: trendView(days, resolveModel),
     limits: limitsView(limits, new Map(list.map((d) => [d.deviceId, deviceName(d)]))),
     now: new Date(nowMs).toISOString()
   };
@@ -370,12 +421,24 @@ export function mobileView(target, name, { staleAfterMs, usdToTwd, leaderboard =
 
 const pickRows = (map) => Object.fromEntries(Object.entries(map || {}).map(([id, row]) => [id, { tokens: num(row.tokens), cost: num(row.cost) }]));
 
-function recapDay(day) {
+function pickModelRows(map, resolveModel) {
+  const rows = new Map();
+  for (const [id, row] of Object.entries(map || {})) {
+    const label = resolveModel(id).name;
+    const previous = rows.get(label) || { tokens: 0, cost: 0 };
+    previous.tokens += num(row.tokens);
+    previous.cost += num(row.cost);
+    rows.set(label, previous);
+  }
+  return Object.fromEntries(rows);
+}
+
+function recapDay(day, resolveModel) {
   const { date, tokens, cost, messages, activeTimeMs, unpricedTokens, cacheReadTokens, cacheWriteTokens, outputTokens,
     unclassifiedTokens, tokenComponentsAvailable } = day;
   return {
     date, tokens, cost, messages, activeTimeMs, unpricedTokens, cacheReadTokens, cacheWriteTokens, outputTokens,
-    unclassifiedTokens, tokenComponentsAvailable, perClient: pickRows(day.perClient), perModel: pickRows(day.perModel)
+    unclassifiedTokens, tokenComponentsAvailable, perClient: pickRows(day.perClient), perModel: pickModelRows(day.perModel, resolveModel)
   };
 }
 
@@ -428,8 +491,9 @@ function fillParts(daily, allTime) {
   return daily.map((d) => (bare.has(d) ? { ...d, ...Object.fromEntries(PARTS.map((key) => [key, Math.round(d.tokens * left[key] / tokens)])) } : d));
 }
 
-export function recapView(target, { staleAfterMs, usdToTwd }, nowMs = Date.now()) {
+export function recapView(target, { staleAfterMs, usdToTwd, modelConfig = localModelConfig }, nowMs = Date.now()) {
   const list = listOf(target);
+  const resolveModel = createModelResolver(modelConfig);
   const { today, month, allTime } = usage.aggregateDevices(list, staleAfterMs, nowMs).periods;
   const todayKey = dayKey(nowMs, timeZoneOf(list));
   const history = historyOf(list);
@@ -443,14 +507,17 @@ export function recapView(target, { staleAfterMs, usdToTwd }, nowMs = Date.now()
     .map((d) => String(d.date).slice(0, 10)).sort();
   const earlier = yearsOf(before).size <= 1 ? earlierProjects(allTime, sessions, `${before.at(-1) || todayKey}T04:00:00Z`) : [];
   const toolIds = new Set(daily.flatMap((d) => Object.keys(d.perClient || {})));
+  const historySummary = history.summary || {};
   return {
     todayKey,
     usdToTwd,
+    display: { currency: modelConfig.display?.currency === 'TWD' ? 'TWD' : 'USD' },
     history: {
-      daily: fillParts(daily, allTime).map(recapDay),
-      dailyTotals: (history.dailyTotals || []).filter((d) => String(d.date).slice(0, 10) !== todayKey),
-      monthly: (history.monthly || []).map((m) => ({ month: m.month, tokens: m.tokens, cost: m.cost, unpricedTokens: m.unpricedTokens, perClient: pickRows(m.perClient), perModel: pickRows(m.perModel) })),
-      summary: history.summary || {}
+      daily: fillParts(daily, allTime).map((day) => recapDay(day, resolveModel)),
+      dailyTotals: (history.dailyTotals || []).filter((d) => String(d.date).slice(0, 10) !== todayKey)
+        .map((day) => ({ ...day, perClient: pickRows(day.perClient), perModel: pickModelRows(day.perModel, resolveModel) })),
+      monthly: (history.monthly || []).map((m) => ({ month: m.month, tokens: m.tokens, cost: m.cost, unpricedTokens: m.unpricedTokens, perClient: pickRows(m.perClient), perModel: pickModelRows(m.perModel, resolveModel) })),
+      summary: { ...historySummary, favoriteModel: resolveModel(historySummary.favoriteModel || '').name }
     },
     sessions: [...sessions, ...earlier],
     partial: num(allTime.totalTokens) > num(month.totalTokens),

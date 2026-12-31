@@ -21,7 +21,9 @@ let limit = 0;
 let stale = false;
 
 export function usage(tokens, usd, meta, price = cost) {
-  const [symbol, amount] = [price(usd).slice(0, 3), price(usd).slice(3)];
+  const formatted = price(usd);
+  const symbol = formatted.startsWith('NT$') ? 'NT$' : formatted.startsWith('<$') ? '<$' : '$';
+  const amount = formatted.slice(symbol.length);
   const facts = meta.filter(([, value]) => value !== null && value !== undefined && value !== '');
   return el('section', { className: 'usage' },
     el('dl', { className: 'usage-totals' },

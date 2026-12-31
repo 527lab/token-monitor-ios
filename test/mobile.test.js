@@ -4,9 +4,11 @@ import test from 'node:test';
 import rangeSync from '../hub/shared/fixedRangeSync.js';
 import { HubDO } from '../src/index.js';
 import { FALLBACK_RATE, usdToTwd } from '../src/exchange.js';
+import { createModelResolver } from '../src/localModels.js';
 import { pastRanges } from '../src/ranges.js';
 import vendors from '../src/vendorPresentation.cjs';
 import { findDevice, mobileView, pastWindows, recapView } from '../src/view.js';
+import { compact, cost, costFull, costShort, setCurrency, setRate } from '../public/format.js';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
@@ -87,6 +89,34 @@ test('只找指定的電腦', async () => {
   const response = await hub([other]).fetch(request('/mobile/data', KEY));
   assert.equal(response.status, 404);
   assert.deepEqual((await response.json()).available, ['laptop']);
+});
+
+test('Worker 使用本地模型設定並把 USD 與主機明細送到手機', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ usd: { twd: 31.2 } }));
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const base = device();
+  const data = device({
+    periods: {
+      ...base.periods,
+      today: {
+        ...base.periods.today,
+        models: { local: 5, 'vision-review': 3, 'muse-glimmer-1.5-30b@cmrdb': 4, 'qwen38-27b-uncensored': 2 },
+        modelCosts: { local: 0.1, 'vision-review': 0.1, 'muse-glimmer-1.5-30b@cmrdb': 0.1, 'qwen38-27b-uncensored': 0.1 }
+      }
+    }
+  });
+  const response = await hub([data]).fetch(request('/mobile/data', KEY));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.display.currency, 'USD');
+  assert.match(body.hostBreakdownNote, /未標示提供主機/);
+  const rows = body.ranges.today.models;
+  assert.ok(rows.some(({ name }) => name === 'Muse Glimmer 1.5 30B'));
+  assert.ok(rows.some(({ name }) => name === 'Muse Glimmer 1.5 30B · CMRDB'));
+  assert.ok(rows.some(({ name }) => name === 'Qwen 3.8 27B（舊紀錄）'));
+  assert.deepEqual(body.ranges.today.hostBreakdown.hosts.map(({ name, tokens }) => [name, tokens]), [
+    ['主機（RTX 5080）', 0], ['CMRDB', 4], ['未標示提供主機', 10]
+  ]);
 });
 
 test('MOBILE_DEVICE 留空或 all 時加總全部裝置，且回傳可動態切換的清單', async (t) => {
@@ -174,6 +204,108 @@ test('全部裝置時同一供應商的不同帳號都有遮罩後的識別名�
 
 const view = (d = device(), now = NOW) => mobileView(d, 'MY-PC', { staleAfterMs: 600000, usdToTwd: 31.5 }, now);
 
+test('Token 使用 K、M、B，並在四捨五入跨級時進位', () => {
+  assert.equal(compact(999), '999');
+  assert.equal(compact(1000), '1K');
+  assert.equal(compact(1500), '1.5K');
+  assert.equal(compact(999999), '1M');
+  assert.equal(compact(21000000), '21M');
+  assert.equal(compact(8400000000), '8.4B');
+});
+
+test('金額預設為美元並保留 cents，台幣仍可設定', () => {
+  setRate(31.5);
+  setCurrency('USD');
+  assert.equal(cost(0), '$0.00');
+  assert.equal(cost(0.2), '$0.20');
+  assert.equal(costShort(1234.5), '$1,234.50');
+  assert.equal(costFull(12.34), '$12.34');
+  assert.equal(cost(0.001), '<$0.01');
+  setCurrency('TWD');
+  assert.equal(cost(1), 'NT$31.50');
+  assert.equal(costShort(1), 'NT$32');
+  setCurrency('USD');
+});
+
+test('local model resolver uses exact entries first, longest suffix, and own keys only', () => {
+  const config = {
+    hosts: { short: { name: 'Short host' }, long: { name: 'Long host' } },
+    hostSuffixes: [{ suffix: '-x', host: 'short' }, { suffix: '-long-x', host: 'long' }],
+    models: JSON.parse('{"known":{"displayName":"Friendly","host":null,"vendor":"muse"},"known-long-x":{"displayName":"Exact","host":null,"vendor":"qwen"},"__proto__":{"displayName":"Own prototype key","host":null,"vendor":"muse"}}')
+  };
+  const resolve = createModelResolver(config);
+  assert.deepEqual(resolve('known-long-x'), {
+    id: 'known-long-x', displayName: 'Exact', name: 'Exact', vendor: 'qwen', host: null, local: true
+  });
+  assert.equal(resolve('unknown-long-x').name, 'unknown · Long host');
+  assert.equal(resolve('unknown-long-x').host, 'long');
+  assert.equal(resolve('known-x').name, 'Friendly · Short host');
+  assert.equal(resolve('__proto__').local, true);
+  assert.equal(resolve('toString').local, false);
+  assert.deepEqual(resolve('cloud-model'), {
+    id: 'cloud-model', displayName: 'cloud-model', name: 'cloud-model', vendor: null, host: null, local: false
+  });
+});
+
+test('自訂模型設定同時改寫歸因名稱並保留完整主機用量', () => {
+  const modelConfig = {
+    display: { currency: 'USD' },
+    hosts: { one: { name: 'Host One', color: '#123456' }, two: { name: 'Host Two', color: '#654321' } },
+    unknownHost: { name: 'No host recorded', color: '#8090a6' },
+    hostSuffixes: [{ suffix: '@two', host: 'two' }],
+    models: {
+      alias: { displayName: 'Shared', host: null, vendor: 'muse' },
+      'alias:other': { displayName: 'Shared', host: null, vendor: 'muse' },
+      explicit: { displayName: 'Pinned', host: 'one', vendor: 'muse' }
+    }
+  };
+  const base = device();
+  base.periods.today = {
+    ...base.periods.today,
+    totalTokens: 100,
+    costUsd: 4,
+    models: { alias: 10, 'alias:other': 20, explicit: 30, 'unknown@two': 40, 'cloud-model': 50 },
+    modelCosts: { alias: 1, 'alias:other': 1, explicit: 1, 'unknown@two': 1, 'cloud-model': 1 },
+    sessions: {
+      'claude:detail': {
+        client: 'claude', sessionId: 'detail', projectLabel: 'project', totalTokens: 50, costUsd: 1,
+        models: { alias: 50 }, latestModel: 'alias', lastUsedAt: '2026-12-30T06:00:00Z'
+      }
+    }
+  };
+  base.history = { daily: [{
+    date: '2026-12-29', tokens: 140, cost: 5,
+    perModel: Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`history-${i}`, { tokens: 10, cost: 0.1 }]))
+  }] };
+  for (let i = 0; i < 14; i += 1) modelConfig.models[`history-${i}`] = { displayName: `History ${i}`, host: 'one', vendor: 'muse' };
+
+  const result = mobileView(base, 'MY-PC', {
+    staleAfterMs: 600000, usdToTwd: 31.5, modelConfig
+  }, NOW);
+  const today = result.ranges.today;
+  assert.deepEqual(Object.fromEntries(today.models.map(({ name, tokens }) => [name, tokens])), {
+    'Shared': 30, 'Pinned · Host One': 30, 'unknown · Host Two': 40, 'cloud-model': 50
+  });
+  assert.equal(today.models.find(({ name }) => name === 'Shared').tokens, 30);
+  assert.equal(today.hostBreakdown.tokens, 100);
+  assert.deepEqual(today.hostBreakdown.hosts.map(({ name, tokens }) => [name, tokens]), [
+    ['Host One', 30], ['Host Two', 40], ['No host recorded', 30]
+  ]);
+  assert.equal(today.hostBreakdown.hosts[0].models[0].name, 'Pinned');
+  assert.equal(today.hostBreakdown.hosts[2].models[0].name, 'Shared');
+  assert.equal(today.sessions[0].model, 'Shared');
+  assert.equal(today.workspaces[0].models[0].name, 'Shared');
+  assert.ok(result.trend.styles.models.Shared);
+
+  const yesterday = result.ranges.yesterday;
+  assert.equal(yesterday.models.length, 12);
+  assert.equal(yesterday.hostBreakdown.tokens, 140);
+  assert.equal(yesterday.hostBreakdown.hosts[0].models.length, 14);
+  const recap = recapView(base, { staleAfterMs: 600000, usdToTwd: 31.5, modelConfig }, NOW);
+  const recapDay = recap.history.daily.find(({ date }) => date === '2026-12-29');
+  assert.ok(Object.hasOwn(recapDay.perModel, 'History 0 · Host One'));
+});
+
 test('回傳內容不含帳號識別，未設定的額度不顯示，有問題的排後面', () => {
   const result = view();
   assert.doesNotMatch(JSON.stringify(result), /me@example|sha256/);
@@ -214,6 +346,22 @@ test('會話依最近使用排序，工作區依用量排序', () => {
   assert.deepEqual(today.sessions.map((s) => s.tokens), [200, 100, 700]);
   assert.deepEqual(today.workspaces.map((w) => [w.name, w.tokens]), [['src', 800], ['User', 200]]);
   assert.equal(yesterday.sessions, null);
+});
+
+test('本月逐日會話補齊時解析模型名稱', () => {
+  const base = device({ sessionDetailsOmitted: { month: 1 } });
+  const monthlySession = {
+    client: 'claude', sessionId: 'month', projectLabel: 'src', totalTokens: 50, costUsd: 1,
+    models: { local: 50 }, latestModel: 'local', lastUsedAt: '2026-12-30T05:00:00Z'
+  };
+  const { month } = mobileView(base, 'MY-PC', {
+    staleAfterMs: 600000,
+    usdToTwd: 31.5,
+    past: { month: { period: { sessions: { 'claude:month': monthlySession } }, needsToday: false } }
+  }, NOW).ranges;
+
+  assert.equal(month.sessions[0].model, 'Muse Glimmer 1.5 30B');
+  assert.equal(month.workspaces[0].models[0].name, 'Muse Glimmer 1.5 30B');
 });
 
 test('抓不到匯率時用備援值，且不會每次都重抓', async (t) => {

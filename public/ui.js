@@ -1,5 +1,8 @@
 import { dragLens } from './drag.js';
 import { capture, play, slideLens } from './motion.js';
+import { compact, cost, costFull, costShort, exact, setCurrency, setRate } from './format.js';
+
+export { compact, cost, costFull, costShort, exact, setCurrency, setRate };
 
 export function el(tag, props = {}, ...children) {
   const { style, ...rest } = props;
@@ -98,38 +101,6 @@ export const STATES = { running: '執行中', waiting: '等待輸入', ended: '�
 
 export const stateMark = (state) =>
   el('span', { className: `state ${state} ${state === 'ended' ? 'icon' : ''}`, role: 'img', ariaLabel: STATES[state] || STATES.idle });
-
-const trimZeros = (text) => text.replace(/\.?0+$/, '');
-
-export function compact(n) {
-  const scale = (divisor, unit) => {
-    const value = n / divisor;
-    return `${trimZeros(value.toFixed(value < 10 ? 2 : 1))}${unit}`;
-  };
-  if (n >= 1e8) return scale(1e8, '億');
-  if (n >= 1e4) return scale(1e4, '萬');
-  return String(Math.round(n));
-}
-
-export const exact = (n) => Math.round(n).toLocaleString('en-US');
-
-let rate = 31.5;
-export function setRate(value) { if (value > 0) rate = value; }
-
-export function cost(usd) {
-  return `NT$${(usd * rate).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
-export function costShort(usd) {
-  const twd = usd * rate;
-  return twd >= 1e4 ? `NT$${compact(twd)}` : `NT$${Math.round(twd).toLocaleString('en-US')}`;
-}
-
-// 會一路往上跳的數字，小數位數要照最終值決定，跳的時候寬度才不會變來變去。
-export function costFull(usd, final = usd) {
-  const digits = final * rate >= 100 ? 0 : 2;
-  return `NT$${(usd * rate).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
-}
 
 export const share = (part, whole) => `${(whole > 0 ? (part / whole) * 100 : 0).toFixed(1)}%`;
 

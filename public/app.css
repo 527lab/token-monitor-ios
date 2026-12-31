@@ -437,6 +437,7 @@ li:has(> .me) + li > .person { border-color: transparent; }
 .attr-name { overflow-wrap: anywhere; }
 .attr-share { text-align: right; color: var(--muted); }
 .attr .track { grid-column: 2 / -1; height: 4px; }
+.host-note { margin: 0 0 8px; font-size: .72rem; line-height: 1.4; color: var(--muted); }
 
 .picked { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; color: var(--muted); }
 .picked strong { font-size: 1.05rem; color: var(--text); }
