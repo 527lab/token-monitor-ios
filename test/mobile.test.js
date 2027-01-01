@@ -206,6 +206,14 @@ const view = (d = device(), now = NOW) => mobileView(d, 'MY-PC', { staleAfterMs:
 
 test('Token 使用 K、M、B，並在四捨五入跨級時進位', () => {
   assert.equal(compact(999), '999');
+  assert.equal(compact(999.6), '1K');
+  assert.equal(compact(9996), '10K');
+  assert.equal(compact(10000), '10K');
+  assert.equal(compact(20000), '20K');
+  assert.equal(compact(100000), '100K');
+  assert.equal(compact(500000), '500K');
+  assert.equal(compact(10000000), '10M');
+  assert.equal(compact(100000000), '100M');
   assert.equal(compact(1000), '1K');
   assert.equal(compact(1500), '1.5K');
   assert.equal(compact(999999), '1M');
@@ -224,6 +232,8 @@ test('金額預設為美元並保留 cents，台幣仍可設定', () => {
   setCurrency('TWD');
   assert.equal(cost(1), 'NT$31.50');
   assert.equal(costShort(1), 'NT$32');
+  assert.equal(costShort(10000 / 31.5), 'NT$10K');
+  assert.equal(costShort(100000 / 31.5), 'NT$100K');
   setCurrency('USD');
 });
 

@@ -1,8 +1,9 @@
-const trimZeros = (text) => text.replace(/\.?0+$/, '');
-
 export function compact(n) {
   const value = Number(n) || 0;
-  if (value < 1e3) return String(Math.round(value));
+  if (value < 1e3) {
+    const rounded = Math.round(value);
+    return rounded >= 1e3 ? '1K' : String(rounded);
+  }
   const units = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
   let index = units.findIndex(([divisor]) => value >= divisor);
   while (index < units.length) {
@@ -10,7 +11,7 @@ export function compact(n) {
     const scaled = value / divisor;
     const rounded = Number(scaled.toFixed(scaled < 10 ? 2 : scaled < 100 ? 1 : 0));
     if (rounded >= 1000 && index > 0) { index -= 1; continue; }
-    return `${trimZeros(String(rounded))}${unit}`;
+    return `${String(rounded)}${unit}`;
   }
   return String(Math.round(value));
 }
