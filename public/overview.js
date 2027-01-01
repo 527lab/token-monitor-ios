@@ -17,15 +17,13 @@ const view = { allSessions: false, metric: 'tokens', group: 'all' };
 function hero(range, device) {
   const { parts } = range;
   const hit = hitRate(parts);
-  const total = el('span', { className: 'figure-exact', textContent: exact(range.tokens) });
+  const total = el('span', { className: 'figure-exact', textContent: compact(range.tokens) });
   total.dataset.count = range.tokens;
   return card(null, null,
     el('div', { className: 'eyebrow' },
       el('span', { textContent: 'TOTAL TOKENS' }),
       el('span', { className: `fresh ${device.offline ? 'offline' : ''}`, textContent: device.offline ? '電腦離線' : `${ago(device.receivedAt)}回報` })),
-    el('p', { className: 'figure' },
-      total,
-      range.tokens >= 1e4 ? el('span', { className: 'figure-approx', textContent: `≈ ${compact(range.tokens)}` }) : null),
+    el('p', { className: 'figure' }, total),
     el('div', { className: 'hero-row' },
       el('span', { className: 'hero-cost', textContent: cost(range.cost) }),
       el('dl', { className: 'hero-side' },
@@ -277,6 +275,25 @@ function attribution(range, redraw) {
     view.group !== 'tools' ? group('依模型', range.models) : null);
 }
 
+function hostBreakdownCard(breakdown, note) {
+  if (!breakdown || !(breakdown.tokens > 0 || breakdown.cost > 0)) return null;
+  const rows = breakdown.hosts.map((host) => el('div', { className: 'group host-group' },
+    el('h3', { textContent: host.name }),
+    el('div', { className: 'attr' },
+      icon('device'), el('span', { className: 'attr-name', textContent: '本地模型 Token' }),
+      el('strong', { textContent: compact(host.tokens) }),
+      el('span', { className: 'attr-share', textContent: share(host.tokens, breakdown.tokens) }),
+      el('span', { className: 'track' }, bar(breakdown.tokens ? host.tokens / breakdown.tokens : 0, host.color))),
+    host.models.map((model) => el('div', { className: 'attr' },
+      icon(model.icon), el('span', { className: 'attr-name', textContent: model.name }),
+      el('strong', { textContent: compact(model.tokens) }),
+      el('span', { className: 'attr-share', textContent: share(model.tokens, host.tokens) }),
+      el('span', { className: 'track' }, bar(host.tokens ? model.tokens / host.tokens : 0, model.color || host.color))))));
+  return card('本地模型（依提供主機）', null,
+    note ? el('p', { className: 'host-note', textContent: note }) : null,
+    rows);
+}
+
 const kept = new Map();
 function unlessSame(id, input, make) {
   const signature = JSON.stringify(input);
@@ -291,16 +308,18 @@ const redraw = (id) => () => renderOverview(...latest, id);
 export function renderOverview(root, data, rangeName, tapped) {
   latest = [root, data, rangeName];
   const { device, limits, summary, usdToTwd } = data;
+  const currency = data.display?.currency || 'USD';
   const range = data.ranges[rangeName];
   const minute = Math.floor(Date.now() / 60_000);
   const { sessions, workspaces, ...totals } = range;
   const cards = {
-    hero: unlessSame('hero', [totals, device.offline, ago(device.receivedAt), usdToTwd], () => hero(range, device)),
-    flow: unlessSame('flow', [workspaces, range.tools, range.tokens, range.cost, device.name, usdToTwd], () => flowCard(range, device)),
+    hero: unlessSame('hero', [totals, device.offline, ago(device.receivedAt), usdToTwd, currency], () => hero(range, device)),
+    flow: unlessSame('flow', [workspaces, range.tools, range.tokens, range.cost, device.name, usdToTwd, currency], () => flowCard(range, device)),
     quota: unlessSame('quota', [limits, minute], () => quotaCard(limits)),
-    stats: unlessSame('stats', [summary, usdToTwd], () => statStrip(summary)),
-    sessions: unlessSame('sessions', [sessions, range.sessionCount, view.allSessions, usdToTwd], () => sessionCard(range, redraw('sessions'))),
-    attribution: unlessSame('attribution', [range.tools, range.models, view.metric, view.group, usdToTwd], () => attribution(range, redraw('attribution')))
+    stats: unlessSame('stats', [summary, usdToTwd, currency], () => statStrip(summary)),
+    sessions: unlessSame('sessions', [sessions, range.sessionCount, view.allSessions, usdToTwd, currency], () => sessionCard(range, redraw('sessions'))),
+    attribution: unlessSame('attribution', [range.tools, range.models, view.metric, view.group, usdToTwd, currency], () => attribution(range, redraw('attribution'))),
+    hostBreakdown: unlessSame('hostBreakdown', [range.hostBreakdown, data.hostBreakdownNote], () => hostBreakdownCard(range.hostBreakdown, data.hostBreakdownNote))
   };
   for (const [id, node] of Object.entries(cards)) if (node) node.dataset.card = id;
   redrawInPlace(root, Object.values(cards).filter(Boolean), tapped);

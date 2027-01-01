@@ -4,7 +4,7 @@ import { renderOverview } from './overview.js';
 import { loadRank, showRank } from './rank.js';
 import { hideRecap, resetRecap, showRecap } from './recap.js';
 import { renderTrends } from './trends.js';
-import { ago, el, icon, setRate } from './ui.js';
+import { ago, el, icon, setCurrency, setRate } from './ui.js';
 
 const STORE_KEY = 'tm.key';
 const STORE_DATA = 'tm.data.v3';
@@ -77,6 +77,7 @@ function render() {
   if (!data || dragging()) return;
   data.device.offline = !data.device.online || Date.now() - Date.parse(data.device.receivedAt) > OFFLINE_MS;
   setRate(data.usdToTwd);
+  setCurrency(data.display?.currency);
   $('pair').hidden = true;
   $('app').hidden = false;
   // 排行與回顧和電腦在不在線上無關

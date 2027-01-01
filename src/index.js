@@ -1,6 +1,7 @@
 import app from '../package.json' with { type: 'json' };
 import hub, { HubDO as BaseHubDO } from '../hub/index.js';
 import { usdToTwd } from './exchange.js';
+import localModelConfig from './local-models.json' with { type: 'json' };
 import { mergedPastRanges } from './ranges.js';
 import { deviceChoices, deviceName, findDevice, mobileView, pastWindows, recapView } from './view.js';
 
@@ -70,13 +71,14 @@ export class HubDO extends BaseHubDO {
     // 會話的「執行中」會隨時間改變，所以就算電腦沒回報，每兩分鐘也重算一次。
     // 選擇的裝置也算進去，切換後手機手上的版本號一定對不上，不會拿到別台的「未變更」。
     const rev = await digest([
-      app.version, selected, picked.map((d) => [d.deviceId, d.receivedAt]), choices, revision,
+      app.version, localModelConfig, selected, picked.map((d) => [d.deviceId, d.receivedAt]), choices, revision,
       leaderboard, presentation.revision, Math.floor(Date.now() / RECOUNT_MS)
     ]);
     if (request.headers.get('x-have') === rev) return reply(200, { unchanged: true, app: app.version, now: new Date().toISOString() });
 
     const body = view(target, all ? ALL_NAME : deviceName(target), {
-      past, staleAfterMs: this.staleAfterMs, usdToTwd: await usdToTwd(this.state.storage), leaderboard, limitPresentation: presentation.value
+      past, staleAfterMs: this.staleAfterMs, usdToTwd: await usdToTwd(this.state.storage), leaderboard,
+      limitPresentation: presentation.value, modelConfig: localModelConfig
     });
     return reply(200, { ...body, selected, devices: choices, app: app.version, rev });
   }

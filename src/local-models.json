@@ -1,0 +1,142 @@
+{
+  "display": {
+    "currency": "USD"
+  },
+  "hosts": {
+    "home-5080": {
+      "name": "主機（RTX 5080）",
+      "color": "#65a30d"
+    },
+    "cmrdb": {
+      "name": "CMRDB",
+      "color": "#3b82f6"
+    }
+  },
+  "unknownHost": {
+    "name": "未標示提供主機",
+    "color": "#8090a6"
+  },
+  "hostSuffixes": [
+    {
+      "suffix": "@home-5080",
+      "host": "home-5080"
+    },
+    {
+      "suffix": "@cmrdb",
+      "host": "cmrdb"
+    }
+  ],
+  "models": {
+    "muse-glimmer-1.5-30b": {
+      "displayName": "Muse Glimmer 1.5 30B",
+      "host": null,
+      "vendor": "muse"
+    },
+    "muse-glimmer-1.5-30b:iq3xxs": {
+      "displayName": "Muse Glimmer 1.5 30B",
+      "host": null,
+      "vendor": "muse"
+    },
+    "muse-glimmer-1.5-30b:q4km": {
+      "displayName": "Muse Glimmer 1.5 30B",
+      "host": null,
+      "vendor": "muse"
+    },
+    "muse-glimmer-1.5-30b:3.0bpw": {
+      "displayName": "Muse Glimmer 1.5 30B",
+      "host": null,
+      "vendor": "muse"
+    },
+    "muse-glimmer": {
+      "displayName": "Muse Glimmer 1.5 30B",
+      "host": null,
+      "vendor": "muse"
+    },
+    "muse-glimmer-basalt": {
+      "displayName": "Muse Glimmer 1.5 30B",
+      "host": null,
+      "vendor": "muse"
+    },
+    "local": {
+      "displayName": "Muse Glimmer 1.5 30B",
+      "host": null,
+      "vendor": "muse"
+    },
+    "q4km": {
+      "displayName": "Muse Glimmer 1.5 30B",
+      "host": null,
+      "vendor": "muse"
+    },
+    "3.0bpw": {
+      "displayName": "Muse Glimmer 1.5 30B",
+      "host": null,
+      "vendor": "muse"
+    },
+    "iq3xxs": {
+      "displayName": "Muse Glimmer 1.5 30B",
+      "host": null,
+      "vendor": "muse"
+    },
+    "muse-glimmer-1.5-30b-home": {
+      "displayName": "Muse Glimmer 1.5 30B",
+      "host": "home-5080",
+      "vendor": "muse"
+    },
+    "vision-review": {
+      "displayName": "Muse Glimmer 1.5 30B（審圖）",
+      "host": null,
+      "vendor": "muse"
+    },
+    "審圖": {
+      "displayName": "Muse Glimmer 1.5 30B（審圖）",
+      "host": null,
+      "vendor": "muse"
+    },
+    "tokyo-chat": {
+      "displayName": "Muse Glimmer 1.5 30B（東京對話）",
+      "host": null,
+      "vendor": "muse"
+    },
+    "news-writer": {
+      "displayName": "Muse Glimmer 1.5 30B（新聞撰寫）",
+      "host": null,
+      "vendor": "muse"
+    },
+    "workflow-review": {
+      "displayName": "Muse Glimmer 1.5 30B（工作流審查）",
+      "host": null,
+      "vendor": "muse"
+    },
+    "workflow-triage": {
+      "displayName": "Muse Glimmer 1.5 30B（工作流分類）",
+      "host": null,
+      "vendor": "muse"
+    },
+    "video-summary": {
+      "displayName": "Muse Glimmer 1.5 30B（影片摘要）",
+      "host": null,
+      "vendor": "muse"
+    },
+    "qwen38-27b-uncensored": {
+      "displayName": "Qwen 3.8 27B（舊紀錄）",
+      "host": null,
+      "vendor": "qwen"
+    },
+    "qwen4-35b-a3b": {
+      "displayName": "Qwen4 35B A3B（舊紀錄）",
+      "host": null,
+      "vendor": "qwen"
+    },
+    "qwen38-35b": {
+      "displayName": "Qwen 3.8 35B（舊紀錄）",
+      "host": null,
+      "vendor": "qwen"
+    },
+    "qwen3.8-27b-ud-q4_k_m": {
+      "displayName": "Qwen 3.8 27B Q4_K_M（舊紀錄）",
+      "host": null,
+      "vendor": "qwen"
+    }
+  },
+  "hostBreakdownNote": "依收到的資料歸類；未記錄提供主機的用量列為「未標示提供主機」。"
+}

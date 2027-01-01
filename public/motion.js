@@ -1,3 +1,5 @@
+import { compact } from './format.js';
+
 // 時間與曲線取自電腦版的 topologyMotion.js 與 dashboard.js。
 // 除了工作區方框換寬度，其餘只動 transform 與 opacity，交給 GPU 合成，iPhone 才不會掉格。
 const GLIDE = { duration: 360, easing: 'cubic-bezier(.4, 0, .2, 1)' };
@@ -63,7 +65,7 @@ function countUp(node, from) {
     const x = Math.min(1, Math.max(0, now - start) / COUNT_MS);
     const value = from + (to - from) * (1 - (1 - x) ** 4);
     node.dataset.now = value;
-    node.textContent = x < 1 ? Math.round(value).toLocaleString('en-US') : text;
+    node.textContent = x < 1 ? compact(value) : text;
     if (x < 1) requestAnimationFrame(step);
     else {
       delete node.dataset.now;
@@ -71,7 +73,7 @@ function countUp(node, from) {
       line.style.flexWrap = '';
     }
   };
-  node.textContent = Math.round(from).toLocaleString('en-US');
+  node.textContent = compact(from);
   requestAnimationFrame(step);
 }
 

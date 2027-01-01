@@ -1,6 +1,6 @@
 import { dragLens, grab, mark } from './drag.js';
 import strings from './recap/strings.js';
-import { compact, costFull, costShort, duration, el } from './ui.js';
+import { compact, costFull, costShort, duration, el, setCurrency } from './ui.js';
 
 const SCRIPTS = ['model', 'engine', 'formations', 'stage', 'story', 'card', 'view'];
 const STORE = 'tm.recap.v1';
@@ -203,6 +203,8 @@ function mountController() {
 
 function update() {
   const { history, sessions } = data;
+  const currency = data.display?.currency === 'TWD' ? 'TWD' : 'USD';
+  setCurrency(currency);
   for (const { icon } of Object.values(data.tools)) {
     document.styleSheets[0].insertRule(`.recap-icon-${icon} { --icon: url(/icons/${icon}.svg); }`);
   }
@@ -222,8 +224,8 @@ function update() {
     values: {},
     yearNotes: {},
     locale: 'zh-TW',
-    currency: 'TWD',
-    formatKey: 'TWD:zh',
+    currency,
+    formatKey: `${currency}:zh`,
     lookKey: root.style.getPropertyValue('--ui-text-scale')
   });
   measure();

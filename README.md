@@ -28,8 +28,16 @@
 | 排行 | 只能看榜與追蹤，加入或退出要在電腦上操作 |
 | 回顧 | 模型頁只標前 6 名的名稱，「作息」只算本月，30 天以前的 Token 細項由總計推算，沒有影片匯出 |
 | 玻璃效果 | 沒有即時折射，用亮邊和半透明代替，手機才會順 |
-| 外觀與語言 | 固定深色、繁體中文、新台幣 |
+| 外觀與語言 | 固定深色、繁體中文、美金；可改用新台幣 |
 | 沒有的分頁 | 訂閱、服務狀態、外掛 |
+
+### 金額與本地模型設定
+
+`src/local-models.json` 是唯一設定來源。`display.currency` 預設為 `USD`，手機會直接顯示 Hub 已提供的美元金額；要沿用舊的新台幣換算，可改成 `TWD`。更新後不需要在手機另外設定。
+
+新增主機時，在 `hosts` 加上主機 ID、顯示名稱與顏色；若 Hub 收到的模型 ID 有明確主機尾碼，再在 `hostSuffixes` 加上尾碼和對應的主機 ID。新增模型時，在 `models` 以收到的完整模型 ID 為鍵，填入 `displayName`、`vendor` 和可確認的 `host`。`host` 不確定時請填 `null`，不要根據回報用量的電腦推測提供主機。`vendor` 使用既有供應商 ID 以套用圖示與顏色；不認得的供應商會使用預設樣式。
+
+Hub 多半只保留請求模型名稱；同一名稱可能曾由多台主機提供。只有明確的模型 `host` 或明確主機尾碼會列入該主機，其餘本地用量歸在「未標示提供主機」。新增主機或模型只需修改這份 JSON，不必改程式。
 
 ### 安裝
 
@@ -124,8 +132,12 @@ The phone version is for viewing only. It has no settings, data export or accoun
 | Leaderboard | View and follow only. Join or leave on the computer |
 | Recap | The models chapter names only the top 6, the hours chapter covers this month, token breakdowns older than 30 days are estimated from the totals, and there is no video export |
 | Glass effect | No live refraction. Bright rims and translucency stand in for it to keep the phone smooth |
-| Look and language | Dark, Traditional Chinese and New Taiwan dollars only |
+| Look and language | Dark, Traditional Chinese and US dollars by default; New Taiwan dollars are configurable |
 | Pages left out | Subscriptions, service status and plugins |
+
+### Currency and local model configuration
+
+`src/local-models.json` is the single configuration source. `display.currency` defaults to `USD`; set it to `TWD` to retain the previous conversion. Add hosts under `hosts`, explicit model-ID suffixes under `hostSuffixes`, and friendly model names with a vendor and a known host under `models`. Leave `host` as `null` when it cannot be established. The hub usually stores only the requested model name, and names served by multiple hosts remain under “未標示提供主機”; the reporting device is not used to infer a serving host.
 
 ### Install
 
